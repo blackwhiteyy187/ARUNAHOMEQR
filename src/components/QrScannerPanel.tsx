@@ -204,7 +204,7 @@ export default function QrScannerPanel({
                   scannerRef.current = scanner;
                   setScannerInfo("");
                 }).catch((err3) => {
-                  console.error("All fallback camera modes failed:", err3);
+                  console.warn("All fallback camera modes failed:", err3);
                   setCameraActive(false);
                   setScannerInfo("Gagal membuka kamera. Pastikan izin kamera telah diberikan.");
                 });
@@ -213,7 +213,7 @@ export default function QrScannerPanel({
                 setScannerInfo("Kamera tidak terdeteksi pada perangkat ini.");
               }
             }).catch((errGet) => {
-              console.error("Error listing camera devices:", errGet);
+              console.warn("Error listing camera devices:", errGet);
               setCameraActive(false);
               setScannerInfo("Gagal mendeteksi kamera pada perangkat ini.");
             });
