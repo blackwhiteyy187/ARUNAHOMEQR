@@ -137,95 +137,47 @@ export default function App() {
 
   // Real-time Firestore sync & migration logic
   useEffect(() => {
-    if (!guestPin || offlineMode) return;
+    if (!guestPin) return;
 
-    let initializedWorkers = false;
-    let initializedSchedules = false;
-    let initializedLogs = false;
+    if (offlineMode) {
+      // Use local storage purely as an offline cache
+      setWorkers(loadWorkers());
+      setSchedules(loadSchedules());
+      setLogs(loadLogs());
+      return;
+    }
 
-    // 1. Subscribe to Workers with seamless two-way local-remote merging on first load
+    let isFirestoreLoaded = false;
+
+    // Helper to fall back to cache if Firestore takes too long or fails to load
+    const fallbackTimeout = setTimeout(() => {
+      if (!isFirestoreLoaded) {
+        console.log("Memuat dari cache lokal karena koneksi lambat...");
+        setWorkers(loadWorkers());
+        setSchedules(loadSchedules());
+        setLogs(loadLogs());
+      }
+    }, 3500);
+
     const unsubWorkers = subscribeWorkers(guestPin, (remoteWorkers) => {
-      if (!initializedWorkers) {
-        const local = loadWorkers();
-        const remoteIds = new Set(remoteWorkers.map((w) => w.id));
-        const missingOnCloud = local.filter((w) => !remoteIds.has(w.id));
-
-        if (missingOnCloud.length > 0) {
-          console.log(`Penyelarasan awal: Mengunggah ${missingOnCloud.length} data pengerja lokal baru ke Cloud...`);
-          cloudBatchSaveWorkers(guestPin, missingOnCloud);
-        }
-
-        // Merge to avoid drop
-        const merged = [...remoteWorkers];
-        local.forEach((l) => {
-          if (!remoteIds.has(l.id)) {
-            merged.push(l);
-          }
-        });
-        setWorkers(merged);
-        saveWorkers(merged);
-      } else {
-        setWorkers(remoteWorkers);
-        saveWorkers(remoteWorkers);
-      }
-      initializedWorkers = true;
+      isFirestoreLoaded = true;
+      clearTimeout(fallbackTimeout);
+      setWorkers(remoteWorkers);
+      saveWorkers(remoteWorkers);
     });
 
-    // 2. Subscribe to Weekly Schedules with seamless two-way local-remote merging on first load
     const unsubSchedules = subscribeSchedules(guestPin, (remoteSchedules) => {
-      if (!initializedSchedules) {
-        const local = loadSchedules();
-        const remoteIds = new Set(remoteSchedules.map((s) => s.id));
-        const missingOnCloud = local.filter((s) => !remoteIds.has(s.id));
-
-        if (missingOnCloud.length > 0) {
-          console.log(`Penyelarasan awal: Mengunggah ${missingOnCloud.length} jadwal lokal baru ke Cloud...`);
-          cloudBatchSaveSchedules(guestPin, missingOnCloud);
-        }
-
-        const merged = [...remoteSchedules];
-        local.forEach((l) => {
-          if (!remoteIds.has(l.id)) {
-            merged.push(l);
-          }
-        });
-        setSchedules(merged);
-        saveSchedules(merged);
-      } else {
-        setSchedules(remoteSchedules);
-        saveSchedules(remoteSchedules);
-      }
-      initializedSchedules = true;
+      setSchedules(remoteSchedules);
+      saveSchedules(remoteSchedules);
     });
 
-    // 3. Subscribe to Consumption Logs with seamless two-way local-remote merging on first load
     const unsubLogs = subscribeLogs(guestPin, (remoteLogs) => {
-      if (!initializedLogs) {
-        const local = loadLogs();
-        const remoteIds = new Set(remoteLogs.map((l) => l.id));
-        const missingOnCloud = local.filter((l) => !remoteIds.has(l.id));
-
-        if (missingOnCloud.length > 0) {
-          console.log(`Penyelarasan awal: Mengunggah ${missingOnCloud.length} log absensi lokal baru ke Cloud...`);
-          cloudBatchSaveLogs(guestPin, missingOnCloud);
-        }
-
-        const merged = [...remoteLogs];
-        local.forEach((l) => {
-          if (!remoteIds.has(l.id)) {
-            merged.push(l);
-          }
-        });
-        setLogs(merged);
-        saveLogs(merged);
-      } else {
-        setLogs(remoteLogs);
-        saveLogs(remoteLogs);
-      }
-      initializedLogs = true;
+      setLogs(remoteLogs);
+      saveLogs(remoteLogs);
     });
 
     return () => {
+      clearTimeout(fallbackTimeout);
       unsubWorkers();
       unsubSchedules();
       unsubLogs();
@@ -389,16 +341,8 @@ export default function App() {
 
       const imported = await importFromGoogleSheets(googleToken, sheetId);
       
-      setWorkers(imported.workers);
-      setSchedules(imported.schedules);
-      setLogs(imported.logs);
-
-      saveWorkers(imported.workers);
-      saveSchedules(imported.schedules);
-      saveLogs(imported.logs);
-
       // If Sesi PIN is active, propagate the newly imported Google Sheets data directly to Firebase Firestore
-      if (guestPin) {
+      if (guestPin && !offlineMode) {
         setSyncStatus({ type: "info", message: "Menyelaraskan data baru ke Cloud database..." });
         if (imported.workers.length > 0) {
           await cloudBatchSaveWorkers(guestPin, imported.workers);
@@ -410,6 +354,14 @@ export default function App() {
           await cloudBatchSaveLogs(guestPin, imported.logs);
         }
       }
+
+      setWorkers(imported.workers);
+      setSchedules(imported.schedules);
+      setLogs(imported.logs);
+
+      saveWorkers(imported.workers);
+      saveSchedules(imported.schedules);
+      saveLogs(imported.logs);
 
       setSyncStatus({ 
         type: "success", 
@@ -454,51 +406,51 @@ export default function App() {
 
   // DB Mutators
 
-  const handleAddWorker = (w: Omit<Worker, "id">) => {
+  const handleAddWorker = async (w: Omit<Worker, "id">) => {
     const newWorker: Worker = {
       ...w,
       id: `w_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`
     };
+    if (guestPin && !offlineMode) {
+      await cloudSaveWorker(guestPin, newWorker); // Real-time Cloud Save First
+    }
     const updated = [...workers, newWorker];
     setWorkers(updated);
     saveWorkers(updated);
-    if (guestPin && !offlineMode) {
-      cloudSaveWorker(guestPin, newWorker); // Real-time Cloud Save
-    }
     syncIfAuto(updated, undefined, undefined);
   };
 
-  const handleAddWorkersBatch = (newWorkersList: Array<Omit<Worker, "id">>) => {
+  const handleAddWorkersBatch = async (newWorkersList: Array<Omit<Worker, "id">>) => {
     const generated: Worker[] = newWorkersList.map((w, index) => ({
       ...w,
       id: `w_${Date.now()}_b${index}_${Math.random().toString(36).substr(2, 4)}`
     }));
+    if (guestPin && !offlineMode) {
+      await cloudBatchSaveWorkers(guestPin, generated); // Real-time Cloud Save First
+    }
     const updated = [...workers, ...generated];
     setWorkers(updated);
     saveWorkers(updated);
-    if (guestPin && !offlineMode) {
-      cloudBatchSaveWorkers(guestPin, generated); // Real-time Cloud Save (Batch)
-    }
     syncIfAuto(updated, undefined, undefined);
   };
 
-  const handleEditWorker = (edited: Worker) => {
+  const handleEditWorker = async (edited: Worker) => {
+    if (guestPin && !offlineMode) {
+      await cloudSaveWorker(guestPin, edited); // Real-time Cloud Save First
+    }
     const updated = workers.map((w) => (w.id === edited.id ? edited : w));
     setWorkers(updated);
     saveWorkers(updated);
-    if (guestPin && !offlineMode) {
-      cloudSaveWorker(guestPin, edited); // Real-time Cloud Save
-    }
     syncIfAuto(updated, undefined, undefined);
   };
 
-  const handleDeleteWorker = (id: string) => {
+  const handleDeleteWorker = async (id: string) => {
+    if (guestPin && !offlineMode) {
+      await cloudDeleteWorker(guestPin, id); // Real-time Cloud Delete First
+    }
     const updatedWorkers = workers.filter((w) => w.id !== id);
     setWorkers(updatedWorkers);
     saveWorkers(updatedWorkers);
-    if (guestPin && !offlineMode) {
-      cloudDeleteWorker(guestPin, id); // Real-time Cloud Delete
-    }
 
     const updatedSchedules = schedules.map((schedule) => {
       const copyAssignments = { ...schedule.assignments };
@@ -512,9 +464,9 @@ export default function App() {
     
     // Auto-update remote schedules associated
     if (guestPin && !offlineMode) {
-      updatedSchedules.forEach((sch) => {
-        cloudSaveSchedule(guestPin, sch);
-      });
+      for (const sch of updatedSchedules) {
+        await cloudSaveSchedule(guestPin, sch);
+      }
     }
 
     syncIfAuto(updatedWorkers, updatedSchedules, undefined);
@@ -551,7 +503,10 @@ export default function App() {
     syncIfAuto([], updatedSchedules, undefined);
   };
 
-  const handleSaveSchedule = (updated: WeeklySchedule) => {
+  const handleSaveSchedule = async (updated: WeeklySchedule) => {
+    if (guestPin && !offlineMode) {
+      await cloudSaveSchedule(guestPin, updated); // Real-time Cloud Save First
+    }
     let replaced = false;
     const nextSchedules = schedules.map((s) => {
       if (s.month === updated.month) {
@@ -564,29 +519,26 @@ export default function App() {
     const finalSchedules = replaced ? nextSchedules : [...nextSchedules, updated];
     setSchedules(finalSchedules);
     saveSchedules(finalSchedules);
-    if (guestPin && !offlineMode) {
-      cloudSaveSchedule(guestPin, updated); // Real-time Cloud Save
-    }
     syncIfAuto(undefined, finalSchedules, undefined);
   };
 
-  const handleAddLog = (newLog: Omit<ConsumptionLog, "id" | "timestamp">) => {
+  const handleAddLog = async (newLog: Omit<ConsumptionLog, "id" | "timestamp">) => {
     const created: ConsumptionLog = {
       ...newLog,
       id: `log_${Date.now()}`,
       timestamp: new Date().toISOString()
     };
+    if (guestPin && !offlineMode) {
+      await cloudSaveLog(guestPin, created); // Real-time Cloud Save First
+    }
     const updated = [...logs, created];
     setWorkers(workers); // keeps reactive triggers happy
     setLogs(updated);
     saveLogs(updated);
-    if (guestPin && !offlineMode) {
-      cloudSaveLog(guestPin, created); // Real-time Cloud Save
-    }
     syncIfAuto(undefined, undefined, updated);
   };
 
-  const handleAddLogsBatch = (workerIds: string[], date: string, month: string, weekSelected: WeekSelection) => {
+  const handleAddLogsBatch = async (workerIds: string[], date: string, month: string, weekSelected: WeekSelection) => {
     // 1. Create attendance logs for detected workers
     const newlyCreated: ConsumptionLog[] = [];
     workerIds.forEach((workerId) => {
@@ -605,13 +557,14 @@ export default function App() {
       }
     });
 
+    if (newlyCreated.length > 0 && guestPin && !offlineMode) {
+      await cloudBatchSaveLogs(guestPin, newlyCreated); // Real-time Cloud Save (Batch) First
+    }
+
     const updatedLogs = newlyCreated.length > 0 ? [...logs, ...newlyCreated] : logs;
     if (newlyCreated.length > 0) {
       setLogs(updatedLogs);
       saveLogs(updatedLogs);
-      if (guestPin && !offlineMode) {
-        cloudBatchSaveLogs(guestPin, newlyCreated); // Real-time Cloud Save (Batch)
-      }
     }
 
     // 2. Add detected worker IDs directly into the weekly schedule list for this month
@@ -651,6 +604,10 @@ export default function App() {
         }
       };
 
+      if (guestPin && !offlineMode) {
+        await cloudSaveSchedule(guestPin, updatedSchedule); // Real-time Cloud Save First
+      }
+
       const exists = schedules.some((s) => s.month === month);
       if (exists) {
         nextSchedules = schedules.map((s) => s.month === month ? updatedSchedule : s);
@@ -660,9 +617,6 @@ export default function App() {
 
       setSchedules(nextSchedules);
       saveSchedules(nextSchedules);
-      if (guestPin && !offlineMode) {
-        cloudSaveSchedule(guestPin, updatedSchedule); // Real-time Cloud Save
-      }
     }
 
     // 3. Automatical sync everything to Google Sheets if enabled
@@ -673,18 +627,18 @@ export default function App() {
     );
   };
 
-  const handleClearLogs = () => {
+  const handleClearLogs = async () => {
     if (guestPin && !offlineMode) {
-      logs.forEach((log) => {
-        cloudDeleteLog(guestPin, log.id); // Real-time Cloud Delete
-      });
+      for (const log of logs) {
+        await cloudDeleteLog(guestPin, log.id); // Real-time Cloud Delete First
+      }
     }
     setLogs([]);
     saveLogs([]);
     syncIfAuto(undefined, undefined, []);
   };
 
-  const handleResetEntireDatabase = () => {
+  const handleResetEntireDatabase = async () => {
     const confirm1 = window.confirm(
       "Apakah Anda yakin ingin menghapus seluruh data pengerja, jadwal pelayanan, dan log absensi dari perangkat ini?"
     );
@@ -695,6 +649,29 @@ export default function App() {
     );
     if (!confirm2) return;
     
+    if (guestPin && !offlineMode) {
+      // Clear remote first securely
+      const workerIds = workers.map(w => w.id);
+      if (workerIds.length > 0) {
+        await cloudBatchDeleteWorkers(guestPin, workerIds);
+      }
+      
+      const emptySchedules = schedules.map((schedule) => {
+        const copyAssignments = { ...schedule.assignments };
+        (Object.keys(copyAssignments) as unknown as WeekSelection[]).forEach((week) => {
+          copyAssignments[week] = [];
+        });
+        return { ...schedule, assignments: copyAssignments };
+      });
+      if (emptySchedules.length > 0) {
+        await cloudBatchSaveSchedules(guestPin, emptySchedules);
+      }
+
+      for (const log of logs) {
+        await cloudDeleteLog(guestPin, log.id);
+      }
+    }
+
     // Clear state
     setWorkers([]);
     setSchedules([]);
