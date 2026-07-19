@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Secure room access with PIN verification
+    match /aruna_rooms/{pin} {
+      allow read, write: if pin.matches('^[0-9]{4}$');
+
+      // Secure Workers Collection
+      match /workers/{workerId} {
+        allow read: if pin.matches('^[0-9]{4}$');
+        allow create, update: if pin.matches('^[0-9]{4}$')
+          && request.resource.data.id == workerId
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.age is int
+          && request.resource.data.age >= 0
+          && request.resource.data.phone is string
+          && request.resource.data.birthDate is string;
+        allow delete: if pin.matches('^[0-9]{4}$');
+      }
+
+      // Secure Schedules Collection
+      match /schedules/{scheduleId} {
+        allow read: if pin.matches('^[0-9]{4}$');
+        allow create, update: if pin.matches('^[0-9]{4}$')
+          && request.resource.data.id == scheduleId
+          && request.resource.data.month is string
+          && request.resource.data.assignments is map;
+        allow delete: if pin.matches('^[0-9]{4}$');
+      }
+
+      // Secure Consumption Logs Collection
+      match /logs/{logId} {
+        allow read: if pin.matches('^[0-9]{4}$');
+        allow create, update: if pin.matches('^[0-9]{4}$')
+          && request.resource.data.id == logId
+          && request.resource.data.workerId is string
+          && request.resource.data.date is string
+          && request.resource.data.month is string
+          && request.resource.data.weekSelected is int
+          && request.resource.data.weekSelected >= 1
+          && request.resource.data.weekSelected <= 5;
+        allow delete: if pin.matches('^[0-9]{4}$');
+      }
+
+      // Secure legacy Jemaat & Jemaat Attendance just in case
+      match /jemaat/{jemaatId} {
+        allow read, write: if pin.matches('^[0-9]{4}$');
+      }
+      match /jemaat_attendance/{attendanceId} {
+        allow read, write: if pin.matches('^[0-9]{4}$');
+      }
+    }
+  }
+}

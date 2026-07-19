@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "Worker": {
+      "title": "Worker",
+      "description": "Pengerja atau pelayan ibadah ARUNA HOME",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the worker"
+        },
+        "name": {
+          "type": "string",
+          "description": "Full name of the worker"
+        },
+        "age": {
+          "type": "integer",
+          "description": "Age of the worker"
+        },
+        "phone": {
+          "type": "string",
+          "description": "Whatsapp/Phone number"
+        },
+        "birthDate": {
+          "type": "string",
+          "description": "Birthdate in YYYY-MM-DD format"
+        }
+      },
+      "required": ["id", "name", "age", "phone", "birthDate"]
+    },
+    "WeeklySchedule": {
+      "title": "WeeklySchedule",
+      "description": "Mingguan service assignments for a monthly period",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Monthly ID in YYYY-MM format"
+        },
+        "month": {
+          "type": "string",
+          "description": "Year-Month YYYY-MM"
+        },
+        "assignments": {
+          "type": "object",
+          "description": "Map representing weeks (1-5) to worker IDs"
+        }
+      },
+      "required": ["id", "month", "assignments"]
+    },
+    "ConsumptionLog": {
+      "title": "ConsumptionLog",
+      "description": "Check-in consumption tracking log",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique transaction log ID"
+        },
+        "workerId": {
+          "type": "string",
+          "description": "Reference ID of the worker claiming consumption"
+        },
+        "date": {
+          "type": "string",
+          "description": "Date of claim YYYY-MM-DD"
+        },
+        "month": {
+          "type": "string",
+          "description": "Year-Month YYYY-MM"
+        },
+        "weekSelected": {
+          "type": "integer",
+          "description": "The target week selection (1-5)"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO String representation of exact check-in time"
+        },
+        "substitutedWorkerId": {
+          "type": "string",
+          "description": "Optional ID of worker substituted"
+        }
+      },
+      "required": ["id", "workerId", "date", "month", "weekSelected", "timestamp"]
+    },
+    "Jemaat": {
+      "title": "Jemaat",
+      "description": "Anggota jemaat ibadah ARUNA HOME",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "age": { "type": "integer" },
+        "phone": { "type": "string" },
+        "birthDate": { "type": "string" }
+      },
+      "required": ["id", "name", "age", "phone", "birthDate"]
+    },
+    "JemaatAttendanceLog": {
+      "title": "JemaatAttendanceLog",
+      "description": "Catatan log kehadiran ibadah jemaat mandiri",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "jemaatId": { "type": "string" },
+        "date": { "type": "string" },
+        "month": { "type": "string" },
+        "week": { "type": "integer" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "jemaatId", "date", "month", "week", "timestamp"]
+    }
+  },
+  "firestore": {
+    "aruna_rooms/{pin}/workers/{workerId}": {
+      "schema": "Worker",
+      "description": "Database pengerja ARUNA HOME"
+    },
+    "aruna_rooms/{pin}/schedules/{scheduleId}": {
+      "schema": "WeeklySchedule",
+      "description": "Jadwal pengerja mingguan ARUNA HOME"
+    },
+    "aruna_rooms/{pin}/logs/{logId}": {
+      "schema": "ConsumptionLog",
+      "description": "Catatan log check-in/absensi konsumsi"
+    },
+    "aruna_rooms/{pin}/jemaat/{jemaatId}": {
+      "schema": "Jemaat",
+      "description": "Database jemaat ARUNA HOME"
+    },
+    "aruna_rooms/{pin}/jemaat_attendance/{attendanceId}": {
+      "schema": "JemaatAttendanceLog",
+      "description": "Log absensi ibadah jemaat"
+    }
+  }
+}
